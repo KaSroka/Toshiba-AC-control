@@ -153,7 +153,7 @@ class ToshibaAcFcuState:
             }[fan_mode]
 
     class AcSwingMode:
-        # Louver codes are 0x80 + up/down position (1 to 5) + 8 * left/right position (1 to 5), 0 when not set
+        # Fixed positions are 0x80 + up/down (1 to 5) + 8 * left/right (1 to 5), with 0 for a direction that is not set
         LOUVER_MODES: t.Dict[int, ToshibaAcSwingMode] = {
             0x80: ToshibaAcSwingMode.LOUVER_OFF,
             0x81: ToshibaAcSwingMode.LOUVER_UD_TOP,

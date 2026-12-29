@@ -27,7 +27,6 @@ from toshiba_ac.device.properties import (
     ToshibaAcMode,
     ToshibaAcPowerSelection,
     ToshibaAcStatus,
-    ToshibaAcSwingMode,
 )
 from toshiba_ac.device_manager import ToshibaAcDeviceManager
 
@@ -73,12 +72,12 @@ class App(tk.Tk):
         label = ttk.Label(dev_tab.tab, textvariable=string_var)
         label.grid(column=0, row=row, padx=5, pady=0)
 
-        options = [e.name for e in enum if e.name != "NONE"]
+        options = [e for e in enum if e.name != "NONE"]
         for i, option in enumerate(options, start=1):
             btn = ttk.Button(
                 dev_tab.tab,
-                text=option.title().replace("_", " "),
-                command=lambda opt=option: asyncio.get_running_loop().create_task(setter(enum[opt])),
+                text=option.name.title().replace("_", " "),
+                command=lambda opt=option: asyncio.get_running_loop().create_task(setter(opt)),
             )
             btn.grid(column=i, row=row, padx=0, pady=0)
 
@@ -101,7 +100,9 @@ class App(tk.Tk):
         )
 
         self.populate_device_tab_enum(dev_tab, "ac_fan_mode", ToshibaAcFanMode, dev_tab.device.set_ac_fan_mode, 3)
-        self.populate_device_tab_enum(dev_tab, "ac_swing_mode", ToshibaAcSwingMode, dev_tab.device.set_ac_swing_mode, 4)
+        self.populate_device_tab_enum(
+            dev_tab, "ac_swing_mode", dev_tab.device.supported.ac_swing_mode, dev_tab.device.set_ac_swing_mode, 4
+        )
         self.populate_device_tab_enum(
             dev_tab, "ac_power_selection", ToshibaAcPowerSelection, dev_tab.device.set_ac_power_selection, 5
         )

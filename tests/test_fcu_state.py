@@ -8,7 +8,7 @@ import pytest
 
 from toshiba_ac.device import ToshibaAcDevice
 from toshiba_ac.device.fcu_state import ToshibaAcFcuState, _warn_unknown_raw
-from toshiba_ac.device.properties import ToshibaAcMeritA, ToshibaAcMode, ToshibaAcStatus, ToshibaAcSwingMode
+from toshiba_ac.device.properties import ToshibaAcStatus, ToshibaAcSwingMode
 
 # Reported by a RAS-B16N4KVRG-E: off, cool, 23 degrees, swing code 0x31 in the fifth byte
 STATE = "31421741316400101a7ffe0b00001002000000"
@@ -84,14 +84,12 @@ def test_command_leaves_unknown_codes_untouched() -> None:
     device = make_device("30ee1741ee64" + "0e" + STATE[14:])
     asyncio.run(device.set_ac_status(ToshibaAcStatus.OFF))
 
-    sent = ToshibaAcFcuState.from_hex_state(sent_state(device))
-    assert sent.ac_status == ToshibaAcStatus.OFF
-    assert sent.ac_mode == ToshibaAcMode.NONE
-    assert sent.ac_swing_mode == ToshibaAcSwingMode.NONE
-    assert sent.ac_merit_a == ToshibaAcMeritA.NONE
+    assert sent_state(device) == "31" + "ff" * 18
 
 
-@pytest.mark.parametrize("merit_feature, supported", [("7c03", False), ("7c0f", True), ("7c1f", True)])
+@pytest.mark.parametrize(
+    "merit_feature, supported", [("7c03", False), ("7c07", False), ("7c0b", False), ("7c0f", True), ("7c1f", True)]
+)
 def test_hada_is_offered_only_with_its_merit_bits(merit_feature: str, supported: bool) -> None:
     device = make_device(STATE, merit_feature)
     assert (ToshibaAcSwingMode.HADA_CARE_FLOW in device.supported.ac_swing_mode) == supported

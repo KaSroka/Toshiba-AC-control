@@ -189,7 +189,7 @@ class ToshibaAcFeatures:
             if merit_bits[12] and merit_bits[13]:
                 s_ac_swing_mode.append(ToshibaAcSwingMode.HADA_CARE_FLOW)
 
-            # Units with this bit can still reject the LOUVER_* modes, so those are only reported and never offered
+            # It is not known which units accept the LOUVER_* modes, so those are only reported and never offered
             if merit_bits[14]:
                 s_ac_swing_mode.append(ToshibaAcSwingMode.FIXED_1)
                 s_ac_swing_mode.append(ToshibaAcSwingMode.FIXED_2)
