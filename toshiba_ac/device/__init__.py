@@ -185,9 +185,10 @@ class ToshibaAcDevice:
 
             state.ac_fan_mode = ToshibaAcFanMode.NONE
 
-        if future_state.ac_swing_mode not in supported_for_mode.ac_swing_mode:
+        # The unit can already be in a swing mode we do not offer, so check only what this command requests
+        if state.ac_swing_mode not in supported_for_mode.ac_swing_mode:
             warn_if_same_mode(
-                f"[{self.name}] Trying to set unsupported ac swing mode: {pretty_enum_name(future_state.ac_swing_mode)}"
+                f"[{self.name}] Trying to set unsupported ac swing mode: {pretty_enum_name(state.ac_swing_mode)}"
             )
 
             state.ac_swing_mode = ToshibaAcSwingMode.NONE

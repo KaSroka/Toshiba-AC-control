@@ -185,6 +185,11 @@ class ToshibaAcFeatures:
                 s_ac_merit_a.append(ToshibaAcMeritA.HEATING_8C)
 
         if ac_model_id == "3":
+            # Both bits are set on the Daiseikai 10 units that support HADA care flow. Which one stands for it is unknown.
+            if merit_bits[12] and merit_bits[13]:
+                s_ac_swing_mode.append(ToshibaAcSwingMode.HADA_CARE_FLOW)
+
+            # It is not known which units accept the LOUVER_* modes, so those are only reported and never offered
             if merit_bits[14]:
                 s_ac_swing_mode.append(ToshibaAcSwingMode.FIXED_1)
                 s_ac_swing_mode.append(ToshibaAcSwingMode.FIXED_2)
@@ -210,10 +215,10 @@ class ToshibaAcFeatures:
 
     def for_ac_mode(self, ac_mode: ToshibaAcMode) -> ToshibaAcFeatures:
         filtered_ac_merit_b = [
-            merit_b for merit_b in self.ac_merit_b if merit_b not in self.DISABLED_AC_MERIT_B_FOR_MODE[ac_mode]
+            merit_b for merit_b in self.ac_merit_b if merit_b not in self.DISABLED_AC_MERIT_B_FOR_MODE.get(ac_mode, [])
         ]
         filtered_ac_merit_a = [
-            merit_a for merit_a in self.ac_merit_a if merit_a not in self.DISABLED_AC_MERIT_A_FOR_MODE[ac_mode]
+            merit_a for merit_a in self.ac_merit_a if merit_a not in self.DISABLED_AC_MERIT_A_FOR_MODE.get(ac_mode, [])
         ]
 
         return ToshibaAcFeatures(
