@@ -14,8 +14,11 @@
 
 from __future__ import annotations
 
+import functools
+import logging
 import struct
 import typing as t
+from enum import Enum
 
 from toshiba_ac.device.properties import (
     ToshibaAcAirPureIon,
@@ -28,6 +31,24 @@ from toshiba_ac.device.properties import (
     ToshibaAcStatus,
     ToshibaAcSwingMode,
 )
+
+logger = logging.getLogger(__name__)
+
+E = t.TypeVar("E", bound=Enum)
+
+
+@functools.lru_cache(maxsize=None)
+def _warn_unknown_raw(none_member: Enum, raw: int) -> None:
+    # Cached, so each unknown code is logged once and not on every property read
+    logger.warning(f"Unknown {type(none_member).__name__} code 0x{raw:02x}, treating it as NONE")
+
+
+def _enum_from_raw(mapping: t.Dict[int, E], raw: int, none_member: E) -> E:
+    if raw not in mapping:
+        _warn_unknown_raw(none_member, raw)
+        return none_member
+
+    return mapping[raw]
 
 
 class ToshibaAcFcuState:
@@ -52,12 +73,16 @@ class ToshibaAcFcuState:
     class AcStatus:
         @staticmethod
         def from_raw(raw: int) -> ToshibaAcStatus:
-            return {
-                0x30: ToshibaAcStatus.ON,
-                0x31: ToshibaAcStatus.OFF,
-                0x02: ToshibaAcStatus.NONE,
-                ToshibaAcFcuState.NONE_VAL: ToshibaAcStatus.NONE,
-            }[raw]
+            return _enum_from_raw(
+                {
+                    0x30: ToshibaAcStatus.ON,
+                    0x31: ToshibaAcStatus.OFF,
+                    0x02: ToshibaAcStatus.NONE,
+                    ToshibaAcFcuState.NONE_VAL: ToshibaAcStatus.NONE,
+                },
+                raw,
+                ToshibaAcStatus.NONE,
+            )
 
         @staticmethod
         def to_raw(status: ToshibaAcStatus) -> int:
@@ -70,15 +95,19 @@ class ToshibaAcFcuState:
     class AcMode:
         @staticmethod
         def from_raw(raw: int) -> ToshibaAcMode:
-            return {
-                0x41: ToshibaAcMode.AUTO,
-                0x42: ToshibaAcMode.COOL,
-                0x43: ToshibaAcMode.HEAT,
-                0x44: ToshibaAcMode.DRY,
-                0x45: ToshibaAcMode.FAN,
-                0x00: ToshibaAcMode.NONE,
-                ToshibaAcFcuState.NONE_VAL: ToshibaAcMode.NONE,
-            }[raw]
+            return _enum_from_raw(
+                {
+                    0x41: ToshibaAcMode.AUTO,
+                    0x42: ToshibaAcMode.COOL,
+                    0x43: ToshibaAcMode.HEAT,
+                    0x44: ToshibaAcMode.DRY,
+                    0x45: ToshibaAcMode.FAN,
+                    0x00: ToshibaAcMode.NONE,
+                    ToshibaAcFcuState.NONE_VAL: ToshibaAcMode.NONE,
+                },
+                raw,
+                ToshibaAcMode.NONE,
+            )
 
         @staticmethod
         def to_raw(mode: ToshibaAcMode) -> int:
@@ -94,17 +123,21 @@ class ToshibaAcFcuState:
     class AcFanMode:
         @staticmethod
         def from_raw(raw: int) -> ToshibaAcFanMode:
-            return {
-                0x41: ToshibaAcFanMode.AUTO,
-                0x31: ToshibaAcFanMode.QUIET,
-                0x32: ToshibaAcFanMode.LOW,
-                0x33: ToshibaAcFanMode.MEDIUM_LOW,
-                0x34: ToshibaAcFanMode.MEDIUM,
-                0x35: ToshibaAcFanMode.MEDIUM_HIGH,
-                0x36: ToshibaAcFanMode.HIGH,
-                0x00: ToshibaAcFanMode.NONE,
-                ToshibaAcFcuState.NONE_VAL: ToshibaAcFanMode.NONE,
-            }[raw]
+            return _enum_from_raw(
+                {
+                    0x41: ToshibaAcFanMode.AUTO,
+                    0x31: ToshibaAcFanMode.QUIET,
+                    0x32: ToshibaAcFanMode.LOW,
+                    0x33: ToshibaAcFanMode.MEDIUM_LOW,
+                    0x34: ToshibaAcFanMode.MEDIUM,
+                    0x35: ToshibaAcFanMode.MEDIUM_HIGH,
+                    0x36: ToshibaAcFanMode.HIGH,
+                    0x00: ToshibaAcFanMode.NONE,
+                    ToshibaAcFcuState.NONE_VAL: ToshibaAcFanMode.NONE,
+                },
+                raw,
+                ToshibaAcFanMode.NONE,
+            )
 
         @staticmethod
         def to_raw(fan_mode: ToshibaAcFanMode) -> int:
@@ -120,21 +153,70 @@ class ToshibaAcFcuState:
             }[fan_mode]
 
     class AcSwingMode:
+        # Louver codes are 0x80 + up/down position (1 to 5) + 8 * left/right position (1 to 5), 0 when not set
+        LOUVER_MODES: t.Dict[int, ToshibaAcSwingMode] = {
+            0x80: ToshibaAcSwingMode.LOUVER_OFF,
+            0x81: ToshibaAcSwingMode.LOUVER_UD_TOP,
+            0x82: ToshibaAcSwingMode.LOUVER_UD_UPPER,
+            0x83: ToshibaAcSwingMode.LOUVER_UD_MIDDLE,
+            0x84: ToshibaAcSwingMode.LOUVER_UD_LOWER,
+            0x85: ToshibaAcSwingMode.LOUVER_UD_BOTTOM,
+            0x88: ToshibaAcSwingMode.LOUVER_LR_LEFT_MAX,
+            0x90: ToshibaAcSwingMode.LOUVER_LR_LEFT,
+            0x98: ToshibaAcSwingMode.LOUVER_LR_CENTER,
+            0xA0: ToshibaAcSwingMode.LOUVER_LR_RIGHT,
+            0xA8: ToshibaAcSwingMode.LOUVER_LR_RIGHT_MAX,
+            0x89: ToshibaAcSwingMode.LOUVER_TOP_LEFT_MAX,
+            0x91: ToshibaAcSwingMode.LOUVER_TOP_LEFT,
+            0x99: ToshibaAcSwingMode.LOUVER_TOP_CENTER,
+            0xA1: ToshibaAcSwingMode.LOUVER_TOP_RIGHT,
+            0xA9: ToshibaAcSwingMode.LOUVER_TOP_RIGHT_MAX,
+            0x8A: ToshibaAcSwingMode.LOUVER_UPPER_LEFT_MAX,
+            0x92: ToshibaAcSwingMode.LOUVER_UPPER_LEFT,
+            0x9A: ToshibaAcSwingMode.LOUVER_UPPER_CENTER,
+            0xA2: ToshibaAcSwingMode.LOUVER_UPPER_RIGHT,
+            0xAA: ToshibaAcSwingMode.LOUVER_UPPER_RIGHT_MAX,
+            0x8B: ToshibaAcSwingMode.LOUVER_MIDDLE_LEFT_MAX,
+            0x93: ToshibaAcSwingMode.LOUVER_MIDDLE_LEFT,
+            0x9B: ToshibaAcSwingMode.LOUVER_MIDDLE_CENTER,
+            0xA3: ToshibaAcSwingMode.LOUVER_MIDDLE_RIGHT,
+            0xAB: ToshibaAcSwingMode.LOUVER_MIDDLE_RIGHT_MAX,
+            0x8C: ToshibaAcSwingMode.LOUVER_LOWER_LEFT_MAX,
+            0x94: ToshibaAcSwingMode.LOUVER_LOWER_LEFT,
+            0x9C: ToshibaAcSwingMode.LOUVER_LOWER_CENTER,
+            0xA4: ToshibaAcSwingMode.LOUVER_LOWER_RIGHT,
+            0xAC: ToshibaAcSwingMode.LOUVER_LOWER_RIGHT_MAX,
+            0x8D: ToshibaAcSwingMode.LOUVER_BOTTOM_LEFT_MAX,
+            0x95: ToshibaAcSwingMode.LOUVER_BOTTOM_LEFT,
+            0x9D: ToshibaAcSwingMode.LOUVER_BOTTOM_CENTER,
+            0xA5: ToshibaAcSwingMode.LOUVER_BOTTOM_RIGHT,
+            0xAD: ToshibaAcSwingMode.LOUVER_BOTTOM_RIGHT_MAX,
+            0x9E: ToshibaAcSwingMode.LOUVER_SWING_UD,
+            0xB1: ToshibaAcSwingMode.LOUVER_SWING_LR,
+            0xB6: ToshibaAcSwingMode.LOUVER_SWING_BOTH,
+        }
+
         @staticmethod
         def from_raw(raw: int) -> ToshibaAcSwingMode:
-            return {
-                0x31: ToshibaAcSwingMode.OFF,
-                0x41: ToshibaAcSwingMode.SWING_VERTICAL,
-                0x42: ToshibaAcSwingMode.SWING_HORIZONTAL,
-                0x43: ToshibaAcSwingMode.SWING_VERTICAL_AND_HORIZONTAL,
-                0x50: ToshibaAcSwingMode.FIXED_1,
-                0x51: ToshibaAcSwingMode.FIXED_2,
-                0x52: ToshibaAcSwingMode.FIXED_3,
-                0x53: ToshibaAcSwingMode.FIXED_4,
-                0x54: ToshibaAcSwingMode.FIXED_5,
-                0x00: ToshibaAcSwingMode.NONE,
-                ToshibaAcFcuState.NONE_VAL: ToshibaAcSwingMode.NONE,
-            }[raw]
+            return _enum_from_raw(
+                {
+                    0x31: ToshibaAcSwingMode.OFF,
+                    0x41: ToshibaAcSwingMode.SWING_VERTICAL,
+                    0x42: ToshibaAcSwingMode.SWING_HORIZONTAL,
+                    0x43: ToshibaAcSwingMode.SWING_VERTICAL_AND_HORIZONTAL,
+                    0x50: ToshibaAcSwingMode.FIXED_1,
+                    0x51: ToshibaAcSwingMode.FIXED_2,
+                    0x52: ToshibaAcSwingMode.FIXED_3,
+                    0x53: ToshibaAcSwingMode.FIXED_4,
+                    0x54: ToshibaAcSwingMode.FIXED_5,
+                    0x60: ToshibaAcSwingMode.HADA_CARE_FLOW,
+                    **ToshibaAcFcuState.AcSwingMode.LOUVER_MODES,
+                    0x00: ToshibaAcSwingMode.NONE,
+                    ToshibaAcFcuState.NONE_VAL: ToshibaAcSwingMode.NONE,
+                },
+                raw,
+                ToshibaAcSwingMode.NONE,
+            )
 
         @staticmethod
         def to_raw(swing_mode: ToshibaAcSwingMode) -> int:
@@ -148,18 +230,24 @@ class ToshibaAcFcuState:
                 ToshibaAcSwingMode.FIXED_3: 0x52,
                 ToshibaAcSwingMode.FIXED_4: 0x53,
                 ToshibaAcSwingMode.FIXED_5: 0x54,
+                ToshibaAcSwingMode.HADA_CARE_FLOW: 0x60,
+                **{mode: raw for raw, mode in ToshibaAcFcuState.AcSwingMode.LOUVER_MODES.items()},
                 ToshibaAcSwingMode.NONE: ToshibaAcFcuState.NONE_VAL,
             }[swing_mode]
 
     class AcPowerSelection:
         @staticmethod
         def from_raw(raw: int) -> ToshibaAcPowerSelection:
-            return {
-                0x32: ToshibaAcPowerSelection.POWER_50,
-                0x4B: ToshibaAcPowerSelection.POWER_75,
-                0x64: ToshibaAcPowerSelection.POWER_100,
-                ToshibaAcFcuState.NONE_VAL: ToshibaAcPowerSelection.NONE,
-            }[raw]
+            return _enum_from_raw(
+                {
+                    0x32: ToshibaAcPowerSelection.POWER_50,
+                    0x4B: ToshibaAcPowerSelection.POWER_75,
+                    0x64: ToshibaAcPowerSelection.POWER_100,
+                    ToshibaAcFcuState.NONE_VAL: ToshibaAcPowerSelection.NONE,
+                },
+                raw,
+                ToshibaAcPowerSelection.NONE,
+            )
 
         @staticmethod
         def to_raw(power_selection: ToshibaAcPowerSelection) -> int:
@@ -173,14 +261,18 @@ class ToshibaAcFcuState:
     class AcMeritB:
         @staticmethod
         def from_raw(raw: int) -> ToshibaAcMeritB:
-            return {
-                0x02: ToshibaAcMeritB.FIREPLACE_1,
-                0x03: ToshibaAcMeritB.FIREPLACE_2,
-                0x01: ToshibaAcMeritB.OFF,  # New value reported after update, nothing found in 3.4.0 APK version
-                0x00: ToshibaAcMeritB.OFF,
-                ToshibaAcFcuState.NONE_VAL: ToshibaAcMeritB.NONE,
-                ToshibaAcFcuState.NONE_VAL_HALF: ToshibaAcMeritB.NONE,
-            }[raw]
+            return _enum_from_raw(
+                {
+                    0x02: ToshibaAcMeritB.FIREPLACE_1,
+                    0x03: ToshibaAcMeritB.FIREPLACE_2,
+                    0x01: ToshibaAcMeritB.OFF,  # New value reported after update, nothing found in 3.4.0 APK version
+                    0x00: ToshibaAcMeritB.OFF,
+                    ToshibaAcFcuState.NONE_VAL: ToshibaAcMeritB.NONE,
+                    ToshibaAcFcuState.NONE_VAL_HALF: ToshibaAcMeritB.NONE,
+                },
+                raw,
+                ToshibaAcMeritB.NONE,
+            )
 
         @staticmethod
         def to_raw(merit_b: ToshibaAcMeritB) -> int:
@@ -194,19 +286,23 @@ class ToshibaAcFcuState:
     class AcMeritA:
         @staticmethod
         def from_raw(raw: int) -> ToshibaAcMeritA:
-            return {
-                0x01: ToshibaAcMeritA.HIGH_POWER,
-                0x02: ToshibaAcMeritA.CDU_SILENT_1,
-                0x03: ToshibaAcMeritA.ECO,
-                0x04: ToshibaAcMeritA.HEATING_8C,
-                0x05: ToshibaAcMeritA.SLEEP_CARE,
-                0x06: ToshibaAcMeritA.FLOOR,
-                0x07: ToshibaAcMeritA.COMFORT,
-                0x0A: ToshibaAcMeritA.CDU_SILENT_2,
-                0x00: ToshibaAcMeritA.OFF,
-                ToshibaAcFcuState.NONE_VAL: ToshibaAcMeritA.NONE,
-                ToshibaAcFcuState.NONE_VAL_HALF: ToshibaAcMeritA.NONE,
-            }[raw]
+            return _enum_from_raw(
+                {
+                    0x01: ToshibaAcMeritA.HIGH_POWER,
+                    0x02: ToshibaAcMeritA.CDU_SILENT_1,
+                    0x03: ToshibaAcMeritA.ECO,
+                    0x04: ToshibaAcMeritA.HEATING_8C,
+                    0x05: ToshibaAcMeritA.SLEEP_CARE,
+                    0x06: ToshibaAcMeritA.FLOOR,
+                    0x07: ToshibaAcMeritA.COMFORT,
+                    0x0A: ToshibaAcMeritA.CDU_SILENT_2,
+                    0x00: ToshibaAcMeritA.OFF,
+                    ToshibaAcFcuState.NONE_VAL: ToshibaAcMeritA.NONE,
+                    ToshibaAcFcuState.NONE_VAL_HALF: ToshibaAcMeritA.NONE,
+                },
+                raw,
+                ToshibaAcMeritA.NONE,
+            )
 
         @staticmethod
         def to_raw(merit_a: ToshibaAcMeritA) -> int:
@@ -226,11 +322,15 @@ class ToshibaAcFcuState:
     class AcAirPureIon:
         @staticmethod
         def from_raw(raw: int) -> ToshibaAcAirPureIon:
-            return {
-                0x18: ToshibaAcAirPureIon.ON,
-                0x10: ToshibaAcAirPureIon.OFF,
-                ToshibaAcFcuState.NONE_VAL: ToshibaAcAirPureIon.NONE,
-            }[raw]
+            return _enum_from_raw(
+                {
+                    0x18: ToshibaAcAirPureIon.ON,
+                    0x10: ToshibaAcAirPureIon.OFF,
+                    ToshibaAcFcuState.NONE_VAL: ToshibaAcAirPureIon.NONE,
+                },
+                raw,
+                ToshibaAcAirPureIon.NONE,
+            )
 
         @staticmethod
         def to_raw(air_pure_ion: ToshibaAcAirPureIon) -> int:
@@ -243,11 +343,15 @@ class ToshibaAcFcuState:
     class AcSelfCleaning:
         @staticmethod
         def from_raw(raw: int) -> ToshibaAcSelfCleaning:
-            return {
-                0x18: ToshibaAcSelfCleaning.ON,
-                0x10: ToshibaAcSelfCleaning.OFF,
-                ToshibaAcFcuState.NONE_VAL: ToshibaAcSelfCleaning.NONE,
-            }[raw]
+            return _enum_from_raw(
+                {
+                    0x18: ToshibaAcSelfCleaning.ON,
+                    0x10: ToshibaAcSelfCleaning.OFF,
+                    ToshibaAcFcuState.NONE_VAL: ToshibaAcSelfCleaning.NONE,
+                },
+                raw,
+                ToshibaAcSelfCleaning.NONE,
+            )
 
         @staticmethod
         def to_raw(self_cleaning: ToshibaAcSelfCleaning) -> int:
