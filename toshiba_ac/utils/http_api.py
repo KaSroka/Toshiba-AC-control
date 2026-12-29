@@ -315,17 +315,19 @@ class ToshibaAcHttpApi:
 
         res = await self.request_api(self.AC_ENERGY_CONSUMPTION_PATH, post=post)
 
-        ret = {}
+        ret: t.Dict[str, ToshibaAcDeviceEnergyConsumption] = {}
 
-        try:
-            for ac in res:
-                try:
-                    consumption = sum(int(consumption["Energy"]) for consumption in ac["EnergyConsumption"])
-                    ret[ac["ACDeviceUniqueId"]] = ToshibaAcDeviceEnergyConsumption(consumption, since)
-                except (KeyError, ValueError):
-                    pass
-        except TypeError:
-            pass
+        if not isinstance(res, list):
+            logger.debug(f"Unexpected energy consumption response: {res}")
+            return ret
+
+        for ac in res:
+            try:
+                consumption = sum(int(consumption["Energy"]) for consumption in ac["EnergyConsumption"])
+                ret[ac["ACDeviceUniqueId"]] = ToshibaAcDeviceEnergyConsumption(consumption, since)
+            except (KeyError, TypeError, ValueError) as e:
+                # Skip only this device, so the ones after it still get a value
+                logger.debug(f"Skipping malformed energy consumption entry ({type(e).__name__}: {e}): {ac}")
 
         return ret
 
