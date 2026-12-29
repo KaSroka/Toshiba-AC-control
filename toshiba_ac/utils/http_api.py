@@ -59,10 +59,9 @@ class ToshibaAcHttpApi:
     REQUEST_MIN_INTERVAL_S = 0.15
     REQUEST_JITTER_S = 0.25
     BASE_URL = "https://mobileapi.toshibahomeaccontrols.com"
-    USER_AGENT = (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    )
+    # Toshiba's gateway appears to answer some requests with 403 when a browser User-Agent is sent.
+    # Keep the header, but empty: without it aiohttp would send its own default.
+    USER_AGENT = ""
     LOGIN_PATH = "/api/Consumer/Login"
     REGISTER_PATH = "/api/Consumer/RegisterMobileDevice"
     AC_MAPPING_PATH = "/api/AC/GetConsumerACMapping"
