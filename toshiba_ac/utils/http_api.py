@@ -14,8 +14,10 @@
 
 import datetime
 import asyncio
+import email.utils
 import logging
 import random
+import re
 import typing as t
 from dataclasses import dataclass
 
@@ -52,12 +54,38 @@ class ToshibaAcHttpApiAuthError(ToshibaAcHttpApiError):
 
 
 class ToshibaAcHttpApiRateLimitError(ToshibaAcHttpApiError):
-    pass
+    """HTTP 403, which Toshiba's gateway sends without saying how long to wait."""
+
+
+class ToshibaAcHttpApiTooManyRequestsError(ToshibaAcHttpApiError):
+    """HTTP 429, which says how long to wait."""
+
+    def __init__(self, path: str, retry_after: float) -> None:
+        super().__init__(f"HTTP 429 calling {path}")
+        self.path = path
+        self.retry_after = retry_after
+
+
+def _parse_retry_after(value: t.Optional[str], default: float = 60, maximum: float = 300) -> float:
+    # Toshiba sends "60 seconds", the standard allows a bare number or a date
+    if match := re.fullmatch(r"\s*(\d+)\s*(?:seconds?)?\s*", value or "", re.ASCII | re.IGNORECASE):
+        return min(float(match[1]), maximum)
+
+    try:
+        date = email.utils.parsedate_to_datetime(value or "")
+    except (ValueError, OverflowError):
+        return default
+
+    if date.tzinfo is None:
+        date = date.replace(tzinfo=datetime.timezone.utc)
+
+    return min(max((date - datetime.datetime.now(datetime.timezone.utc)).total_seconds(), 0), maximum)
 
 
 class ToshibaAcHttpApi:
     REQUEST_MIN_INTERVAL_S = 0.15
     REQUEST_JITTER_S = 0.25
+    TOO_MANY_REQUESTS_RETRIES = 2
     BASE_URL = "https://mobileapi.toshibahomeaccontrols.com"
     # Toshiba's gateway appears to answer some requests with 403 when a browser User-Agent is sent.
     # Keep the header, but empty: without it aiohttp would send its own default.
@@ -88,6 +116,7 @@ class ToshibaAcHttpApi:
         self._auth_generation = 0
         self._request_pacing_lock = asyncio.Lock()
         self._next_request_not_before = 0.0
+        self._stop_waiting = asyncio.Event()
 
     async def _pace_requests(self) -> None:
         async with self._request_pacing_lock:
@@ -117,6 +146,43 @@ class ToshibaAcHttpApi:
 
             await self.connect()
 
+    def stop_waiting(self) -> None:
+        """End current waits after HTTP 429 and skip later ones, so that shutdown is not held up."""
+        self._stop_waiting.set()
+
+    async def _wait_before_retry(self, delay: float) -> bool:
+        # asyncio.wait_for can swallow a cancellation on Python 3.10 and 3.11
+        stopped = asyncio.ensure_future(self._stop_waiting.wait())
+        try:
+            done, _ = await asyncio.wait({stopped}, timeout=delay)
+            return not done
+        finally:
+            stopped.cancel()
+
+    async def request_api(
+        self,
+        path: str,
+        get: dict[str, str] | None = None,
+        post: t.Mapping[str, str | t.Sequence[str]] | None = None,
+        headers: t.Any = None,
+        reauth_on_auth_error: bool = True,
+    ) -> t.Any:
+        retries_left = self.TOO_MANY_REQUESTS_RETRIES
+
+        while True:
+            try:
+                return await self._request_api(path, get, post, headers, reauth_on_auth_error)
+            except ToshibaAcHttpApiTooManyRequestsError as e:
+                # An error for another path comes from the login done on HTTP 401, which has already waited
+                if e.path != path or retries_left == 0:
+                    raise
+
+                retries_left -= 1
+                logger.info(f"{e}. Retrying after {e.retry_after:.0f}s.")
+
+                if not await self._wait_before_retry(e.retry_after):
+                    raise
+
     @retry_on_exception(
         exceptions=ToshibaAcHttpApiRateLimitError,
         retries=5,
@@ -132,10 +198,10 @@ class ToshibaAcHttpApi:
         max_backoff=30,
         should_retry=lambda e: not isinstance(
             e,
-            (ToshibaAcHttpApiAuthError, ToshibaAcHttpApiRateLimitError),
+            (ToshibaAcHttpApiAuthError, ToshibaAcHttpApiRateLimitError, ToshibaAcHttpApiTooManyRequestsError),
         ),
     )
-    async def request_api(
+    async def _request_api(
         self,
         path: str,
         get: dict[str, str] | None = None,
@@ -207,7 +273,7 @@ class ToshibaAcHttpApi:
                         f"Auth failed for endpoint {path} with status 401. " f"Refreshing auth and retrying once."
                     )
                     await self._refresh_auth_if_stale(auth_generation)
-                    return await self.request_api(
+                    return await self._request_api(
                         path,
                         get=get,
                         post=post,
@@ -219,6 +285,11 @@ class ToshibaAcHttpApi:
 
             if response.status == 403:
                 raise ToshibaAcHttpApiRateLimitError(f"HTTP 403 calling {path}")
+
+            if response.status == 429:
+                raise ToshibaAcHttpApiTooManyRequestsError(
+                    path, _parse_retry_after(response.headers.get("Retry-After"))
+                )
 
             raise ToshibaAcHttpApiError(f"HTTP {response.status} calling {path}")
 

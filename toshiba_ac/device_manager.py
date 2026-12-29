@@ -81,6 +81,10 @@ class ToshibaAcDeviceManager:
             raise
 
     async def shutdown(self) -> None:
+        # connect() and get_devices() hold the lock while they wait after HTTP 429
+        if self.http_api:
+            self.http_api.stop_waiting()
+
         async with self.lock:
             tasks: t.List[t.Awaitable[None]] = []
 

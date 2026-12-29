@@ -91,13 +91,12 @@ class ToshibaAcDevice:
         self.periodic_reload_state_task = asyncio.create_task(self.periodic_state_reload())
 
     async def shutdown(self) -> None:
-        if self.load_additional_device_info_task:
-            self.load_additional_device_info_task.cancel()
-            await self.load_additional_device_info_task
+        tasks = [task for task in (self.load_additional_device_info_task, self.periodic_reload_state_task) if task]
 
-        if self.periodic_reload_state_task:
-            self.periodic_reload_state_task.cancel()
-            await self.periodic_reload_state_task
+        for task in tasks:
+            task.cancel()
+
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _load_additional_device_info_deferred(self) -> None:
         try:
