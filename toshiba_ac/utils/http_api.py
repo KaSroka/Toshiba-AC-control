@@ -68,10 +68,17 @@ class ToshibaAcHttpApi:
     AC_STATE_PATH = "/api/AC/GetCurrentACState"
     AC_ENERGY_CONSUMPTION_PATH = "/api/AC/GetGroupACEnergyConsumption"
 
-    def __init__(self, username: str, password: str, brand_id: t.Optional[str] = None) -> None:
+    def __init__(
+        self,
+        username: str,
+        password: str,
+        brand_id: t.Optional[str] = None,
+        device_id: t.Optional[str] = None,
+    ) -> None:
         self.username = username
         self.password = password
         self.brand_id = brand_id
+        self.device_id = device_id
         self.access_token: t.Optional[str] = None
         self.access_token_type: t.Optional[str] = None
         self.consumer_id: t.Optional[str] = None
@@ -99,7 +106,9 @@ class ToshibaAcHttpApi:
         async with self._session_lock:
             if not self.session or self.session.closed:
                 timeout = aiohttp.ClientTimeout(total=20, connect=10, sock_read=15)
-                self.session = aiohttp.ClientSession(timeout=timeout)
+                # Toshiba's gateway answers most logins without this header with 429
+                headers = {"Device-ID": self.device_id} if self.device_id else None
+                self.session = aiohttp.ClientSession(timeout=timeout, headers=headers)
 
     async def _refresh_auth_if_stale(self, failed_auth_generation: int) -> None:
         async with self._auth_lock:
