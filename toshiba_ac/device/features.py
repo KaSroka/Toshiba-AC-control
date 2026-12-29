@@ -185,7 +185,7 @@ class ToshibaAcFeatures:
                 s_ac_merit_a.append(ToshibaAcMeritA.HEATING_8C)
 
         if ac_model_id == "3":
-            # Both bits are set on every unit known to support HADA care flow, which one stands for it is unknown
+            # Both bits are set on the Daiseikai 10 units that support HADA care flow. Which one stands for it is unknown.
             if merit_bits[12] and merit_bits[13]:
                 s_ac_swing_mode.append(ToshibaAcSwingMode.HADA_CARE_FLOW)
 
